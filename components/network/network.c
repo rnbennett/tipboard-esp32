@@ -195,6 +195,14 @@ esp_err_t network_wifi_connect(void)
         return err;
     }
 
+#ifdef BOARD_CYD
+    /* Modem-sleep power save makes the radio wake in current bursts several
+     * times a second; on the CYD the backlight LED shares the 3.3 V regulator,
+     * so those bursts show up as whole-screen brightness flicker. The CYD is
+     * USB-powered, so keep the radio awake. */
+    esp_wifi_set_ps(WIFI_PS_NONE);
+#endif
+
     return ESP_OK;
 }
 

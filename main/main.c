@@ -16,6 +16,7 @@
 #include "webserver.h"
 #include "weather.h"
 #include "tipboard_mqtt.h"
+#include "backlight_policy.h"
 #include <time.h>
 
 static const char *TAG = "tipboard";
@@ -27,6 +28,37 @@ static esp_lcd_touch_handle_t s_touch = NULL;
 static atomic_bool s_state_dirty = false;
 static atomic_bool s_mqtt_dirty = false;  /* deferred MQTT publish — avoids reentrant publish from the MQTT event task */
 static int s_time_update_counter = 0;
+
+/* Off-hours backlight: fully off, a tap wakes it for BACKLIGHT_WAKE_US.
+ * All of this runs in the LVGL task (touch cb + 1 s timer), so no locking. */
+#define BACKLIGHT_WAKE_US (30LL * 1000 * 1000)
+static int64_t s_wake_until_us = 0;
+static int s_backlight_applied = -1;  /* last value written; -1 = force first write */
+static bool s_swallow_touch = false;  /* eat the tap that woke a dark screen */
+
+/* Recompute and apply the backlight, writing the LEDC duty only on change —
+ * re-writing an unchanged duty every cycle is pointless churn on the PWM. */
+static void backlight_apply(void)
+{
+    const device_config_t *cfg = config_get();
+    bool time_valid = ntp_is_synced();
+    int hour = 0;
+    if (time_valid) {
+        time_t now;
+        time(&now);
+        struct tm ti;
+        localtime_r(&now, &ti);
+        hour = ti.tm_hour;
+    }
+    bool woken = esp_timer_get_time() < s_wake_until_us;
+    uint8_t target = backlight_target_pct(time_valid, hour,
+                                          cfg->dim_start_hour, cfg->dim_end_hour,
+                                          cfg->brightness, cfg->dim_brightness, woken);
+    if (target != s_backlight_applied) {
+        board_backlight_set(target);
+        s_backlight_applied = target;
+    }
+}
 
 /* ── LVGL display flush callback ── */
 static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
@@ -60,6 +92,18 @@ static void lvgl_touch_cb(lv_indev_t *indev, lv_indev_data_t *data)
     esp_lcd_touch_get_data(s_touch, tp_data, &count, 1);
 
     if (count > 0) {
+        /* During off hours any touch (re)starts the wake window. If the screen
+         * was dark, swallow that tap so waking it doesn't also press a button. */
+        bool was_dark = (s_backlight_applied == 0);
+        s_wake_until_us = esp_timer_get_time() + BACKLIGHT_WAKE_US;
+        if (was_dark) {
+            s_swallow_touch = true;
+            backlight_apply();
+        }
+        if (s_swallow_touch) {
+            data->state = LV_INDEV_STATE_RELEASED;
+            return;
+        }
 #ifdef BOARD_CYD
         /* Rotate touch from native portrait (240x320) to landscape (320x240) */
         data->point.x = 319 - tp_data[0].y;
@@ -70,6 +114,7 @@ static void lvgl_touch_cb(lv_indev_t *indev, lv_indev_data_t *data)
 #endif
         data->state = LV_INDEV_STATE_PRESSED;
     } else {
+        s_swallow_touch = false;
         data->state = LV_INDEV_STATE_RELEASED;
     }
 }
@@ -110,6 +155,10 @@ static void one_second_lv_timer_cb(lv_timer_t *timer)
 
     state_tick();
 
+    /* Off hours: backlight fully off unless a tap woke it (checked every second
+     * so a 30 s wake ends on time; only writes on change). */
+    backlight_apply();
+
     status_state_t snap;
     state_get_copy(&snap);
     int32_t seconds = state_timer_get_seconds();
@@ -135,19 +184,6 @@ static void one_second_lv_timer_cb(lv_timer_t *timer)
         ui_update_weather(w.temp_f, weather_code_icon(w.weather_code),
                           w.precip_chance, w.valid);
 
-        /* Auto-dim based on config quiet hours */
-        if (ntp_is_synced()) {
-            const device_config_t *cfg = config_get();
-            time_t now;
-            time(&now);
-            struct tm ti;
-            localtime_r(&now, &ti);
-            int hour = ti.tm_hour;
-            bool quiet = (cfg->dim_start_hour > cfg->dim_end_hour)
-                ? (hour >= cfg->dim_start_hour || hour < cfg->dim_end_hour)
-                : (hour >= cfg->dim_start_hour && hour < cfg->dim_end_hour);
-            board_backlight_set(quiet ? cfg->dim_brightness : cfg->brightness);
-        }
     }
 }
 

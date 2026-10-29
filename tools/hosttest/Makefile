@@ -4,14 +4,19 @@
 CC ?= cc
 CFLAGS ?= -Wall -Wextra -std=c11 -O2
 MQTT := ../../components/mqtt_client
+STATE := ../../components/state
 
 .PHONY: test clean
 
-test: test_cal_format
+test: test_cal_format test_backlight_policy
 	./test_cal_format
+	./test_backlight_policy
 
 test_cal_format: test_cal_format.c $(MQTT)/cal_format.c
 	$(CC) $(CFLAGS) -I$(MQTT) -o $@ $^
 
+test_backlight_policy: test_backlight_policy.c $(STATE)/backlight_policy.c
+	$(CC) $(CFLAGS) -I$(STATE)/include -o $@ $^
+
 clean:
-	rm -f test_cal_format
+	rm -f test_cal_format test_backlight_policy
