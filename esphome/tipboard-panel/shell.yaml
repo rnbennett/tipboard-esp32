@@ -1,0 +1,35 @@
+# Shared look for every page. To add a page, write a package with its own `lvgl: pages:`
+# entry and include it in tipboard-panel.yaml.
+
+font:
+  - file: ${font_file}
+    id: font_title
+    size: 28
+    bpp: 4
+  - file: ${font_file}
+    id: font_button
+    size: 20
+    bpp: 4
+  - file: ${font_file}
+    id: font_small
+    size: 14
+    bpp: 4
+
+time:
+  - platform: homeassistant
+    id: clock_ha
+
+globals:
+  - id: ha_online
+    type: bool
+    initial_value: "false"
+
+lvgl:
+  default_font: font_button
+  bg_color: 0x0B0D10
+  theme:
+    obj:
+      radius: 0
+      border_width: 0
+      pad_all: 0
+      scrollbar_mode: "off"

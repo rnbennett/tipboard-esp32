@@ -1,0 +1,71 @@
+# Draws the status page to BMP files on a computer, presses each button, and logs what would
+# be sent. Needs no hardware and no Home Assistant:
+#   esphome run tipboard-panel-preview.yaml
+substitutions:
+  font_file: tipboard-panel/Prototype.ttf
+
+packages:
+  shell: !include tipboard-panel/shell.yaml
+  status_page: !include tipboard-panel/page-status.yaml
+
+esphome:
+  name: tipboard-panel-preview
+  on_boot:
+    priority: -100
+    then:
+      - delay: 1s
+      - snapshot.take: {id: lcd, filename: 1-offline.bmp}
+      - lambda: |-
+          id(ha_online) = true;
+          id(tb_mode) = 0;
+      - script.execute: draw_status
+      - delay: 500ms
+      - snapshot.take: {id: lcd, filename: 2-automatic.bmp}
+      - lambda: lv_obj_send_event(id(btn_focused), LV_EVENT_CLICKED, nullptr);
+      - delay: 500ms
+      - snapshot.take: {id: lcd, filename: 3-setting.bmp}
+      - lambda: |-
+          id(tb_mode) = 1;
+          id(tb_manual) = true;
+          id(tb_until) = id(clock_ha).now().timestamp + 7200;
+      - script.execute: draw_status
+      - delay: 500ms
+      - snapshot.take: {id: lcd, filename: 4-manual.bmp}
+      - lambda: lv_obj_send_event(id(btn_away), LV_EVENT_CLICKED, nullptr);
+      - delay: 7s
+      - snapshot.take: {id: lcd, filename: 5-no-response.bmp}
+      - lambda: |-
+          for (auto *b : {id(btn_available), id(btn_focused), id(btn_meeting), id(btn_away), id(btn_game),
+                          id(btn_custom), id(btn_pomodoro), id(btn_auto)})
+            lv_obj_send_event(b, LV_EVENT_CLICKED, nullptr);
+      - delay: 500ms
+      - lambda: exit(0);
+
+host:
+
+logger:
+
+time:
+  - id: !remove clock_ha
+  - platform: host
+    id: clock_ha
+
+display:
+  - platform: snapshot
+    id: lcd
+    dimensions: 320x240
+    update_interval: never
+    auto_clear_enabled: false
+
+lvgl:
+  displays: lcd
+
+script:
+  - id: send_status
+    parameters:
+      mode: int
+    then:
+      - logger.log: {format: "SEND mode %d", args: [mode]}
+  - id: send_auto
+    then:
+      - logger.log: "SEND auto"

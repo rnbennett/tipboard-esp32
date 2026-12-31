@@ -1,0 +1,66 @@
+# Connects the status page to Home Assistant. Home Assistant decides how long a manual choice
+# lasts and what automatic means; this only calls its two scripts and shows the result.
+
+text_sensor:
+  - platform: homeassistant
+    id: ha_mode
+    entity_id: sensor.tipboard_mode
+    on_value:
+      - lambda: |-
+          static const char *const MODES[] = {"available", "focused", "meeting", "away", "pomodoro", "custom", "in_game"};
+          id(tb_mode) = -1;
+          for (int i = 0; i < 7; i++)
+            if (x == MODES[i]) id(tb_mode) = i;
+      - script.execute: draw_status
+  - platform: homeassistant
+    id: ha_control
+    entity_id: sensor.tipboard_control
+    on_value:
+      - lambda: id(tb_manual) = x == "manual";
+      - script.execute: draw_status
+  # Kept as text because a unix time does not fit in a float
+  - platform: homeassistant
+    id: ha_until
+    entity_id: input_datetime.tipboard_manual_until
+    attribute: timestamp
+    on_value:
+      - lambda: id(tb_until) = strtod(x.c_str(), nullptr);
+      - script.execute: draw_status
+
+script:
+  - id: send_status
+    parameters:
+      mode: int
+    then:
+      - homeassistant.action:
+          action: script.tipboard_set_manual
+          data:
+            mode: !lambda |-
+              static const char *const MODES[] = {"available", "focused", "meeting", "away", "pomodoro", "custom", "in_game"};
+              return std::string(MODES[mode]);
+  - id: send_auto
+    then:
+      - homeassistant.action:
+          action: script.tipboard_auto
+
+interval:
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            api.connected:
+              state_subscription_only: true
+          then:
+            - if:
+                condition:
+                  lambda: return !id(ha_online);
+                then:
+                  - lambda: id(ha_online) = true;
+                  - script.execute: draw_status
+          else:
+            - if:
+                condition:
+                  lambda: return id(ha_online);
+                then:
+                  - lambda: id(ha_online) = false;
+                  - script.execute: draw_status

@@ -1,0 +1,123 @@
+# Hardware for the ESP32-2432S028R. Pins match components/board/include/board.h.
+# Backlight: full while in use, dim when idle, off when idle between off_hour and on_hour.
+
+substitutions:
+  idle_after: 60s
+  idle_brightness: 35%
+  off_hour: "22"
+  on_hour: "7"
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+spi:
+  - id: spi_lcd
+    clk_pin: 14
+    mosi_pin: 13
+    miso_pin:
+      number: 12
+      ignore_strapping_warning: true
+  - id: spi_touch
+    clk_pin: 25
+    mosi_pin: 32
+    miso_pin: 39
+
+display:
+  - platform: mipi_spi
+    id: lcd
+    model: ${display_model}
+    spi_id: spi_lcd
+    update_interval: never
+    auto_clear_enabled: false
+
+touchscreen:
+  - platform: xpt2046
+    id: touch
+    spi_id: spi_touch
+    cs_pin: 33
+    interrupt_pin: 36
+    threshold: 400
+    calibration:
+      x_min: 280
+      x_max: 3860
+      y_min: 340
+      y_max: 3860
+    transform:
+      mirror_x: true
+    on_touch:
+      - script.execute: panel_wake
+      - lambda: |-
+          ESP_LOGI("touch", "x=%d y=%d raw=%d,%d", touch.x, touch.y, touch.x_raw, touch.y_raw);
+
+output:
+  - platform: ledc
+    id: backlight_pwm
+    pin: 21
+
+light:
+  - platform: monochromatic
+    id: backlight
+    name: Backlight
+    output: backlight_pwm
+    restore_mode: ALWAYS_ON
+    default_transition_length: 200ms
+
+lvgl:
+  displays: lcd
+  touchscreens: touch
+  rotation: 90
+  buffer_size: 25%
+  on_idle:
+    - timeout: ${idle_after}
+      then:
+        - script.execute: panel_idle
+  top_layer:
+    widgets:
+      # Covers the page while the screen is off, so the tap that wakes it presses nothing
+      - obj:
+          id: sleep_cover
+          width: 100%
+          height: 100%
+          bg_opa: TRANSP
+          border_width: 0
+          hidden: true
+          clickable: true
+          on_click:
+            - lvgl.widget.hide: sleep_cover
+
+script:
+  - id: panel_wake
+    then:
+      - light.turn_on:
+          id: backlight
+          brightness: 100%
+  - id: panel_idle
+    then:
+      - if:
+          condition:
+            lambda: |-
+              auto now = id(clock_ha).now();
+              return now.is_valid() && (now.hour >= ${off_hour} || now.hour < ${on_hour});
+          then:
+            - lvgl.widget.show: sleep_cover
+            - light.turn_off: backlight
+          else:
+            - lvgl.widget.hide: sleep_cover
+            - light.turn_on:
+                id: backlight
+                brightness: ${idle_brightness}
+
+time:
+  - id: !extend clock_ha
+    on_time:
+      - seconds: 0
+        minutes: 0
+        then:
+          - if:
+              condition:
+                lvgl.is_idle:
+                  timeout: ${idle_after}
+              then:
+                - script.execute: panel_idle

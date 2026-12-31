@@ -1,0 +1,357 @@
+# Status page: what the Tipboard shows now, one button per status, and Auto.
+# Display only. It reads the globals below and calls send_status / send_auto, which
+# status-ha.yaml (or the preview) provides.
+#
+# Mode ids match status_mode_t in components/state/include/state.h.
+
+substitutions:
+  custom_label: "Hot Tub"  # match the Custom label in the Tipboard's settings
+
+globals:
+  - id: tb_mode          # what the board shows, -1 when unknown
+    type: int
+    initial_value: "-1"
+  - id: tb_manual        # set by hand rather than automatic
+    type: bool
+    initial_value: "false"
+  - id: tb_until         # when the manual choice ends (unix time)
+    type: double
+    initial_value: "0"
+  - id: tb_pending       # button just pressed and not confirmed yet, -2 when none
+    type: int
+    initial_value: "-2"
+  - id: tb_failed
+    type: bool
+    initial_value: "false"
+
+script:
+  # mode -1 is Auto
+  - id: press_status
+    mode: restart
+    parameters:
+      mode: int
+    then:
+      - if:
+          condition:
+            lambda: return id(ha_online);
+          then:
+            - lambda: |-
+                id(tb_pending) = mode;
+                id(tb_failed) = false;
+            - script.execute: draw_status
+            - if:
+                condition:
+                  lambda: return mode == -1;
+                then:
+                  - script.execute: send_auto
+                else:
+                  - script.execute:
+                      id: send_status
+                      mode: !lambda return mode;
+            - delay: 6s
+            - lambda: |-
+                if (id(tb_pending) != -2) {
+                  id(tb_pending) = -2;
+                  id(tb_failed) = true;
+                }
+            - script.execute: draw_status
+            - delay: 6s
+            - lambda: id(tb_failed) = false;
+            - script.execute: draw_status
+
+  - id: draw_status
+    then:
+      - lambda: |-
+          struct Mode { const char *name; uint32_t color; };
+          static const Mode MODES[] = {
+              {"Available", 0x00A84E}, {"Focused", 0xC7A94E}, {"In a Meeting", 0xE4272C}, {"Away", 0x0065C1},
+              {"Pomodoro", 0xE4272C},  {"${custom_label}", 0x00B5B8},  {"In Game", 0xA8B0B8}};
+          lv_obj_t *const buttons[] = {id(btn_available), id(btn_focused), id(btn_meeting), id(btn_away),
+                                       id(btn_pomodoro),  id(btn_custom),  id(btn_game)};
+          const int mode = id(tb_mode);
+          const bool known = id(ha_online) && mode >= 0 && mode < 7;
+          const auto now = id(clock_ha).now();
+          const bool manual = known && id(tb_manual);
+
+          // Confirmed: the board shows the pressed status, or Auto has taken over
+          if (id(tb_pending) >= 0 && id(tb_pending) == mode) id(tb_pending) = -2;
+          if (id(tb_pending) == -1 && known && !manual) id(tb_pending) = -2;
+
+          auto set = [](lv_obj_t *obj, lv_state_t state, bool on) {
+            if (on) lv_obj_add_state(obj, state); else lv_obj_remove_state(obj, state);
+          };
+          for (int i = 0; i < 7; i++) {
+            set(buttons[i], LV_STATE_CHECKED, known && i == mode);
+            set(buttons[i], LV_STATE_USER_1, id(tb_pending) == i);
+            set(buttons[i], LV_STATE_DISABLED, !id(ha_online));
+          }
+          set(id(btn_auto), LV_STATE_CHECKED, known && !manual);
+          set(id(btn_auto), LV_STATE_USER_1, id(tb_pending) == -1);
+          set(id(btn_auto), LV_STATE_DISABLED, !id(ha_online));
+
+          lv_label_set_text(id(lbl_status), !id(ha_online) ? "Offline" : known ? MODES[mode].name : "No Tipboard");
+          lv_obj_set_style_bg_color(id(status_stripe), lv_color_hex(known ? MODES[mode].color : 0x555B63), 0);
+
+          std::string detail;
+          if (!id(ha_online)) detail = "Waiting for HA";
+          else if (id(tb_failed)) detail = "No response";
+          else if (id(tb_pending) != -2) detail = "Setting...";
+          else if (!known) detail = "";
+          else if (!manual) detail = "Automatic";
+          else if (now.is_valid() && id(tb_until) > now.timestamp) {
+            const auto end = ESPTime::from_epoch_local((time_t) id(tb_until));
+            const int hour = end.hour % 12 == 0 ? 12 : end.hour % 12;
+            detail = str_sprintf("Until %d:%02d %s", hour, end.minute, end.hour < 12 ? "AM" : "PM");
+          } else detail = "Manual";
+          lv_label_set_text(id(lbl_detail), detail.c_str());
+
+# Clears "Until ..." when it passes
+interval:
+  - interval: 5s
+    then:
+      - script.execute: draw_status
+
+lvgl:
+  style_definitions:
+    - id: status_button
+      bg_color: 0x1A1F26
+      text_color: 0xF0F0F0
+      bg_opa: COVER
+      radius: 6
+      border_side: LEFT
+      border_width: 6
+      shadow_width: 0
+      pad_all: 0
+  pages:
+    - id: page_status
+      widgets:
+        - obj:
+            id: status_stripe
+            x: 0
+            y: 0
+            width: 320
+            height: 6
+            bg_color: 0x555B63
+        - label:
+            id: lbl_status
+            text: "Offline"
+            text_font: font_title
+            text_color: 0xF0F0F0
+            x: 8
+            y: 12
+        - label:
+            id: lbl_detail
+            text: ""
+            text_font: font_small
+            text_color: 0xA0A8B0
+            align: TOP_RIGHT
+            x: -8
+            y: 22
+        - button:
+            id: btn_available
+            styles: status_button
+            x: 6
+            y: 48
+            width: 151
+            height: 43
+            border_color: 0x00A84E
+            checked:
+              bg_color: 0x00A84E
+              text_color: 0xF0F0F0
+            pressed:
+              bg_color: 0x3A424D
+            user_1:
+              bg_color: 0x3A424D
+              text_color: 0xF0F0F0
+            disabled:
+              opa: 40%
+            widgets:
+              - label:
+                  text: "Available"
+                  align: CENTER
+            on_click:
+              - script.execute:
+                  id: press_status
+                  mode: 0
+        - button:
+            id: btn_focused
+            styles: status_button
+            x: 163
+            y: 48
+            width: 151
+            height: 43
+            border_color: 0xC7A94E
+            checked:
+              bg_color: 0xC7A94E
+              text_color: 0x101214
+            pressed:
+              bg_color: 0x3A424D
+            user_1:
+              bg_color: 0x3A424D
+              text_color: 0xF0F0F0
+            disabled:
+              opa: 40%
+            widgets:
+              - label:
+                  text: "Focused"
+                  align: CENTER
+            on_click:
+              - script.execute:
+                  id: press_status
+                  mode: 1
+        - button:
+            id: btn_meeting
+            styles: status_button
+            x: 6
+            y: 96
+            width: 151
+            height: 43
+            border_color: 0xE4272C
+            checked:
+              bg_color: 0xE4272C
+              text_color: 0xF0F0F0
+            pressed:
+              bg_color: 0x3A424D
+            user_1:
+              bg_color: 0x3A424D
+              text_color: 0xF0F0F0
+            disabled:
+              opa: 40%
+            widgets:
+              - label:
+                  text: "Meeting"
+                  align: CENTER
+            on_click:
+              - script.execute:
+                  id: press_status
+                  mode: 2
+        - button:
+            id: btn_away
+            styles: status_button
+            x: 163
+            y: 96
+            width: 151
+            height: 43
+            border_color: 0x0065C1
+            checked:
+              bg_color: 0x0065C1
+              text_color: 0xF0F0F0
+            pressed:
+              bg_color: 0x3A424D
+            user_1:
+              bg_color: 0x3A424D
+              text_color: 0xF0F0F0
+            disabled:
+              opa: 40%
+            widgets:
+              - label:
+                  text: "Away"
+                  align: CENTER
+            on_click:
+              - script.execute:
+                  id: press_status
+                  mode: 3
+        - button:
+            id: btn_game
+            styles: status_button
+            x: 6
+            y: 144
+            width: 151
+            height: 43
+            border_color: 0xA8B0B8
+            checked:
+              bg_color: 0xA8B0B8
+              text_color: 0x101214
+            pressed:
+              bg_color: 0x3A424D
+            user_1:
+              bg_color: 0x3A424D
+              text_color: 0xF0F0F0
+            disabled:
+              opa: 40%
+            widgets:
+              - label:
+                  text: "In Game"
+                  align: CENTER
+            on_click:
+              - script.execute:
+                  id: press_status
+                  mode: 6
+        - button:
+            id: btn_custom
+            styles: status_button
+            x: 163
+            y: 144
+            width: 151
+            height: 43
+            border_color: 0x00B5B8
+            checked:
+              bg_color: 0x00B5B8
+              text_color: 0x101214
+            pressed:
+              bg_color: 0x3A424D
+            user_1:
+              bg_color: 0x3A424D
+              text_color: 0xF0F0F0
+            disabled:
+              opa: 40%
+            widgets:
+              - label:
+                  text: "${custom_label}"
+                  align: CENTER
+            on_click:
+              - script.execute:
+                  id: press_status
+                  mode: 5
+        - button:
+            id: btn_pomodoro
+            styles: status_button
+            x: 6
+            y: 192
+            width: 151
+            height: 43
+            border_color: 0xE4272C
+            checked:
+              bg_color: 0xE4272C
+              text_color: 0xF0F0F0
+            pressed:
+              bg_color: 0x3A424D
+            user_1:
+              bg_color: 0x3A424D
+              text_color: 0xF0F0F0
+            disabled:
+              opa: 40%
+            widgets:
+              - label:
+                  text: "Pomodoro"
+                  align: CENTER
+            on_click:
+              - script.execute:
+                  id: press_status
+                  mode: 4
+        - button:
+            id: btn_auto
+            styles: status_button
+            x: 163
+            y: 192
+            width: 151
+            height: 43
+            border_color: 0xF0F0F0
+            checked:
+              bg_color: 0xF0F0F0
+              text_color: 0x101214
+            pressed:
+              bg_color: 0x3A424D
+            user_1:
+              bg_color: 0x3A424D
+              text_color: 0xF0F0F0
+            disabled:
+              opa: 40%
+            widgets:
+              - label:
+                  text: "Auto"
+                  align: CENTER
+            on_click:
+              - script.execute:
+                  id: press_status
+                  mode: -1
