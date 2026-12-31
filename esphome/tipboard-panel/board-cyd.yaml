@@ -3,7 +3,7 @@
 
 substitutions:
   idle_after: 60s
-  idle_brightness: 35%
+  idle_brightness: 70%
   off_hour: "22"
   on_hour: "7"
 
@@ -61,6 +61,7 @@ light:
     id: backlight
     name: Backlight
     output: backlight_pwm
+    gamma_correct: 1.0  # the default curve turns 35% into about 5% of full light
     restore_mode: ALWAYS_ON
     default_transition_length: 200ms
 

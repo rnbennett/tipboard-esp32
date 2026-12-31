@@ -64,8 +64,8 @@ script:
       - lambda: |-
           struct Mode { const char *name; uint32_t color; };
           static const Mode MODES[] = {
-              {"Available", 0x00A84E}, {"Focused", 0xC7A94E}, {"In a Meeting", 0xE4272C}, {"Away", 0x0065C1},
-              {"Pomodoro", 0xE4272C},  {"${custom_label}", 0x00B5B8},  {"In Game", 0xA8B0B8}};
+              {"Available", 0x00A84E}, {"Focused", 0xC7A94E}, {"In a Meeting", 0xE4272C}, {"Away", 0x1E88FF},
+              {"Pomodoro", 0xE4272C},  {"${custom_label}", 0x00B5B8},  {"In Game", 0xC4CCD4}};
           lv_obj_t *const buttons[] = {id(btn_available), id(btn_focused), id(btn_meeting), id(btn_away),
                                        id(btn_pomodoro),  id(btn_custom),  id(btn_game)};
           const int mode = id(tb_mode);
@@ -90,7 +90,12 @@ script:
           set(id(btn_auto), LV_STATE_DISABLED, !id(ha_online));
 
           lv_label_set_text(id(lbl_status), !id(ha_online) ? "Offline" : known ? MODES[mode].name : "No Tipboard");
-          lv_obj_set_style_bg_color(id(status_stripe), lv_color_hex(known ? MODES[mode].color : 0x555B63), 0);
+          lv_obj_set_style_bg_color(id(status_stripe), lv_color_hex(known ? MODES[mode].color : 0x66788C), 0);
+          // White text on red and blue, dark text on the lighter colors
+          const bool white = !known || mode == 2 || mode == 3 || mode == 4;
+          const lv_color_t text = lv_color_hex(white ? 0xFFFFFF : 0x101214);
+          lv_obj_set_style_text_color(id(lbl_status), text, 0);
+          lv_obj_set_style_text_color(id(lbl_detail), text, 0);
 
           std::string detail;
           if (!id(ha_online)) detail = "Waiting for HA";
@@ -114,12 +119,9 @@ interval:
 lvgl:
   style_definitions:
     - id: status_button
-      bg_color: 0x1A1F26
-      text_color: 0xF0F0F0
       bg_opa: COVER
       radius: 6
-      border_side: LEFT
-      border_width: 6
+      border_width: 4
       shadow_width: 0
       pad_all: 0
   pages:
@@ -130,23 +132,23 @@ lvgl:
             x: 0
             y: 0
             width: 320
-            height: 6
-            bg_color: 0x555B63
+            height: 43
+            bg_color: 0x66788C
         - label:
             id: lbl_status
             text: "Offline"
             text_font: font_title
-            text_color: 0xF0F0F0
+            text_color: 0xFFFFFF
             x: 8
-            y: 12
+            y: 8
         - label:
             id: lbl_detail
             text: ""
             text_font: font_small
-            text_color: 0xA0A8B0
+            text_color: 0xFFFFFF
             align: TOP_RIGHT
             x: -8
-            y: 22
+            y: 17
         - button:
             id: btn_available
             styles: status_button
@@ -154,17 +156,22 @@ lvgl:
             y: 48
             width: 151
             height: 43
+            bg_color: 0x00A84E
             border_color: 0x00A84E
+            text_color: 0x101214
             checked:
               bg_color: 0x00A84E
-              text_color: 0xF0F0F0
+              border_color: 0xFFFFFF
+              text_color: 0x101214
             pressed:
-              bg_color: 0x3A424D
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             user_1:
-              bg_color: 0x3A424D
-              text_color: 0xF0F0F0
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             disabled:
-              opa: 40%
+              opa: 60%
+              text_color: 0xFFFFFF
             widgets:
               - label:
                   text: "Available"
@@ -180,17 +187,22 @@ lvgl:
             y: 48
             width: 151
             height: 43
+            bg_color: 0xC7A94E
             border_color: 0xC7A94E
+            text_color: 0x101214
             checked:
               bg_color: 0xC7A94E
+              border_color: 0xFFFFFF
               text_color: 0x101214
             pressed:
-              bg_color: 0x3A424D
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             user_1:
-              bg_color: 0x3A424D
-              text_color: 0xF0F0F0
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             disabled:
-              opa: 40%
+              opa: 60%
+              text_color: 0xFFFFFF
             widgets:
               - label:
                   text: "Focused"
@@ -206,17 +218,22 @@ lvgl:
             y: 96
             width: 151
             height: 43
+            bg_color: 0xE4272C
             border_color: 0xE4272C
+            text_color: 0xFFFFFF
             checked:
               bg_color: 0xE4272C
-              text_color: 0xF0F0F0
+              border_color: 0xFFFFFF
+              text_color: 0xFFFFFF
             pressed:
-              bg_color: 0x3A424D
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             user_1:
-              bg_color: 0x3A424D
-              text_color: 0xF0F0F0
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             disabled:
-              opa: 40%
+              opa: 60%
+              text_color: 0xFFFFFF
             widgets:
               - label:
                   text: "Meeting"
@@ -232,17 +249,22 @@ lvgl:
             y: 96
             width: 151
             height: 43
-            border_color: 0x0065C1
+            bg_color: 0x1E88FF
+            border_color: 0x1E88FF
+            text_color: 0xFFFFFF
             checked:
-              bg_color: 0x0065C1
-              text_color: 0xF0F0F0
+              bg_color: 0x1E88FF
+              border_color: 0xFFFFFF
+              text_color: 0xFFFFFF
             pressed:
-              bg_color: 0x3A424D
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             user_1:
-              bg_color: 0x3A424D
-              text_color: 0xF0F0F0
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             disabled:
-              opa: 40%
+              opa: 60%
+              text_color: 0xFFFFFF
             widgets:
               - label:
                   text: "Away"
@@ -258,17 +280,22 @@ lvgl:
             y: 144
             width: 151
             height: 43
-            border_color: 0xA8B0B8
+            bg_color: 0xC4CCD4
+            border_color: 0xC4CCD4
+            text_color: 0x101214
             checked:
-              bg_color: 0xA8B0B8
+              bg_color: 0xC4CCD4
+              border_color: 0xFFFFFF
               text_color: 0x101214
             pressed:
-              bg_color: 0x3A424D
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             user_1:
-              bg_color: 0x3A424D
-              text_color: 0xF0F0F0
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             disabled:
-              opa: 40%
+              opa: 60%
+              text_color: 0xFFFFFF
             widgets:
               - label:
                   text: "In Game"
@@ -284,17 +311,22 @@ lvgl:
             y: 144
             width: 151
             height: 43
+            bg_color: 0x00B5B8
             border_color: 0x00B5B8
+            text_color: 0x101214
             checked:
               bg_color: 0x00B5B8
+              border_color: 0xFFFFFF
               text_color: 0x101214
             pressed:
-              bg_color: 0x3A424D
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             user_1:
-              bg_color: 0x3A424D
-              text_color: 0xF0F0F0
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             disabled:
-              opa: 40%
+              opa: 60%
+              text_color: 0xFFFFFF
             widgets:
               - label:
                   text: "${custom_label}"
@@ -310,17 +342,22 @@ lvgl:
             y: 192
             width: 151
             height: 43
+            bg_color: 0xE4272C
             border_color: 0xE4272C
+            text_color: 0xFFFFFF
             checked:
               bg_color: 0xE4272C
-              text_color: 0xF0F0F0
+              border_color: 0xFFFFFF
+              text_color: 0xFFFFFF
             pressed:
-              bg_color: 0x3A424D
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             user_1:
-              bg_color: 0x3A424D
-              text_color: 0xF0F0F0
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             disabled:
-              opa: 40%
+              opa: 60%
+              text_color: 0xFFFFFF
             widgets:
               - label:
                   text: "Pomodoro"
@@ -336,17 +373,22 @@ lvgl:
             y: 192
             width: 151
             height: 43
-            border_color: 0xF0F0F0
+            bg_color: 0x66788C
+            border_color: 0x66788C
+            text_color: 0xFFFFFF
             checked:
-              bg_color: 0xF0F0F0
-              text_color: 0x101214
+              bg_color: 0x66788C
+              border_color: 0xFFFFFF
+              text_color: 0xFFFFFF
             pressed:
-              bg_color: 0x3A424D
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             user_1:
-              bg_color: 0x3A424D
-              text_color: 0xF0F0F0
+              bg_color: 0xFFFFFF
+              text_color: 0x101214
             disabled:
-              opa: 40%
+              opa: 60%
+              text_color: 0xFFFFFF
             widgets:
               - label:
                   text: "Auto"
