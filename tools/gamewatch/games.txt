@@ -1,0 +1,14 @@
+# Program names (without .exe) that count as "In Game". Changes apply within 10 seconds.
+VALORANT-Win64-Shipping
+cs2
+deadlock
+FortniteClient-Win64-Shipping
+Marvel-Win64-Shipping
+RocketLeague
+RainbowSix
+StreetFighter6
+MTGA
+# Aim trainers
+AimLab_tb
+Aimbeast-Win64-Shipping
+FPSAimTrainer-Win64-Shipping
